@@ -54,7 +54,8 @@ clusters/ops/
   engine-secrets/           # SOPS-decrypted secrets for the engine
   project-workers/          # ApplicationSet: one worker per managed project,
                             #   spec read from each project's agents.json
-  products/                 # registry of product deployments (empty for now)
+  projects/                 # one dir per managed project: project.yaml (wiring)
+                            #   + agentops.json (config). See docs/PROJECTS.md
 secrets/                    # SOPS/age-encrypted only — never plaintext
 .sops.yaml                  # age recipients + enforced path rules
 ```
