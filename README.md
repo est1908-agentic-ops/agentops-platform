@@ -60,6 +60,8 @@ secrets/                    # SOPS/age-encrypted only — never plaintext
 .sops.yaml                  # age recipients + enforced path rules
 ```
 
+See [docs/PROJECTS.md](docs/PROJECTS.md) for how to define and onboard a managed project.
+
 ## Deploy your own
 
 A fresh Ubuntu 22.04/24.04 or Debian 12+ host with ≥4 GB RAM and ≥40 GB disk is enough. Fork this repo, generate your own age key, replace the SOPS recipient and secrets with yours, and follow the runbook in **[docs/DEPLOY.md](docs/DEPLOY.md)** — it goes from empty host to working platform, phase by phase.
