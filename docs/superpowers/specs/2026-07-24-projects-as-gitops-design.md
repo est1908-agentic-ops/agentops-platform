@@ -66,7 +66,7 @@ project: broccoli
 repo: est1908-agentic-ops/broccoli
 tokenSecret: github-token          # → secrets/projects/broccoli/github-token.enc.yaml (or a shared token)
 taskQueue: broccoli                # optional; mirrors agentops.json .worker.taskQueue for the ApplicationSet
-externalSecretRefs: [ ... ]        # optional; mirrors agentops.json .worker.externalSecretRefs
+externalSecretRefs: [ ... ]        # optional; mirrors agentops.json .worker.externalSecrets
 ```
 
 `agentops.json` is the project's config in its **native format** — byte-for-byte what the target repo would carry. This is what lets you onboard/work a repo without committing anything to it, and it means the engine parses it with the **existing** `load-project-config.ts` / `project-config.ts` loader — no new "extract config from a YAML sub-key" path. Omitting `agentops.json` makes the engine fall back to reading it from the target repo (preserves today's in-repo behavior for repos that carry their own).
