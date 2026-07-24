@@ -63,6 +63,23 @@ else
 fi
 
 echo
+echo "== check 4: every project agentops.json is valid JSON =="
+shopt -s nullglob
+any_project_config=0
+for cfg in clusters/ops/projects/*/agentops.json; do
+  any_project_config=1
+  if jq -e . "$cfg" >/dev/null 2>&1; then
+    echo "OK: $cfg parses"
+  else
+    echo "ERROR: $cfg is not valid JSON" >&2
+    fail=1
+  fi
+done
+if [ "$any_project_config" -eq 0 ]; then
+  echo "OK: no project agentops.json files to check"
+fi
+
+echo
 if [ "$fail" -eq 0 ]; then
   echo "All manifest checks passed."
 else
