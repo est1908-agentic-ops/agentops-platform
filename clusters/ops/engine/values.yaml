@@ -13,12 +13,12 @@ namespace: dev-agents
 # stays CHANGEME until the next agentops-engine CI run sets a real value.
 image:
   repository: gitactions.est1908.top/agentic-ops
-  workerTag: "ae3a11da75953380fec9fbfda01923ec5b530e85"
-  agentRunnerTag: "ae3a11da75953380fec9fbfda01923ec5b530e85"
-  gatewayTag: "ae3a11da75953380fec9fbfda01923ec5b530e85"
+  workerTag: "fd738fdd0a80ff8fd307bb9f591d27bbaf13f554"
+  agentRunnerTag: "fd738fdd0a80ff8fd307bb9f591d27bbaf13f554"
+  gatewayTag: "fd738fdd0a80ff8fd307bb9f591d27bbaf13f554"
   # Platform console (agentops-engine PR #25). Pinned to the merge commit until
   # the next engine CI bump lands; re-run engine main CI if the image is missing.
-  controlTag: "ae3a11da75953380fec9fbfda01923ec5b530e85"
+  controlTag: "fd738fdd0a80ff8fd307bb9f591d27bbaf13f554"
   pullPolicy: IfNotPresent
 
 temporalAddress: "temporal-frontend.platform.svc.cluster.local:7233"
