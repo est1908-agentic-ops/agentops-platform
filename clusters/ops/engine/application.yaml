@@ -30,7 +30,7 @@ spec:
     # `chart` field to it, so a bare …/agentic-ops resolves the wrong artifact and 404s.
     - repoURL: oci://gitactions.est1908.top/agentic-ops/engine
       chart: engine
-      targetRevision: "0.0.0-ea8f1d0ac8e7acd562b5e83ca08cf00ad2112a3b"
+      targetRevision: "0.0.0-ae3a11da75953380fec9fbfda01923ec5b530e85"
       helm:
         releaseName: engine
         valueFiles:
