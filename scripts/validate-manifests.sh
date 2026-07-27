@@ -80,6 +80,62 @@ if [ "$any_project_config" -eq 0 ]; then
 fi
 
 echo
+echo "== check 5: project.yaml / worker.yaml fields + managed-projects ConfigMap coverage =="
+projects_kustomization="clusters/ops/projects/kustomization.yaml"
+any_project_dir=0
+for dir in clusters/ops/projects/*/; do
+  any_project_dir=1
+  slug=$(basename "$dir")
+  proj="${dir}project.yaml"
+  worker="${dir}worker.yaml"
+  cfg="${dir}agentops.json"
+
+  if [ ! -f "$proj" ]; then
+    echo "ERROR: $dir is missing project.yaml" >&2
+    fail=1
+  else
+    for field in project repo tokenSecret; do
+      if grep -qE "^${field}:" "$proj"; then
+        echo "OK: $proj has '${field}:'"
+      else
+        echo "ERROR: $proj is missing required field '${field}:'" >&2
+        fail=1
+      fi
+    done
+
+    if [ -f "$projects_kustomization" ] && \
+       grep -qE "^[[:space:]]*-[[:space:]]*${slug}__project\.yaml=" "$projects_kustomization"; then
+      echo "OK: $slug is registered in $projects_kustomization (project.yaml)"
+    else
+      echo "ERROR: $proj exists but ${slug}__project.yaml= is not listed in $projects_kustomization (configMapGenerator can't glob a directory -- add the entry by hand, or via the add-project skill)" >&2
+      fail=1
+    fi
+  fi
+
+  if [ -f "$cfg" ]; then
+    if [ -f "$projects_kustomization" ] && \
+       grep -qE "^[[:space:]]*-[[:space:]]*${slug}__agentops\.json=" "$projects_kustomization"; then
+      echo "OK: $slug is registered in $projects_kustomization (agentops.json)"
+    else
+      echo "ERROR: $cfg exists but ${slug}__agentops.json= is not listed in $projects_kustomization" >&2
+      fail=1
+    fi
+  fi
+
+  if [ -f "$worker" ]; then
+    if grep -qE "^image:" "$worker"; then
+      echo "OK: $worker has 'image:'"
+    else
+      echo "ERROR: $worker is missing required field 'image:'" >&2
+      fail=1
+    fi
+  fi
+done
+if [ "$any_project_dir" -eq 0 ]; then
+  echo "OK: no project directories to check"
+fi
+
+echo
 if [ "$fail" -eq 0 ]; then
   echo "All manifest checks passed."
 else

@@ -1,6 +1,9 @@
-# SAMPLE project definition. Copy this directory to clusters/ops/projects/<your-project>/,
-# edit the fields, and replace agentops.json with your project's config (or delete
-# agentops.json to have the engine read it from the target repo instead).
+# `example/` is a placeholder project. Copy this directory to
+# clusters/ops/projects/<your-project>/, edit the fields, and replace
+# agentops.json with your project's config (or delete agentops.json to have
+# the engine read it from the target repo instead) -- or just delete this
+# whole directory (and its entries in ../kustomization.yaml) if you don't
+# want a sample lying around.
 #
 # This file is platform-side WIRING only. The project's behavior config lives in the
 # sibling agentops.json (native format, byte-for-byte what the target repo would carry).
@@ -8,8 +11,6 @@ project: example
 repo: acme/web
 # Name of the K8s Secret holding this project's GitHub token. Create it as a SOPS
 # secret under secrets/projects/<project>/github-token.enc.yaml, or point multiple
-# projects at one shared token. (Wired into a generator in Phase 2.)
+# projects at one shared token (the default `github-token` is a single shared
+# secret reused across projects -- see docs/PROJECTS.md).
 tokenSecret: github-token
-# Optional. Mirrors agentops.json .worker fields so the Phase 2 ApplicationSet
-# git-files generator can read them from one file. Omit lines you don't need.
-externalSecretRefs: ["rollbar-token"]
