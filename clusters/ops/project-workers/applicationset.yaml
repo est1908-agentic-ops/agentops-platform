@@ -26,7 +26,7 @@ spec:
       source:
         repoURL: oci://gitactions.est1908.top/agentic-ops/project-worker
         chart: project-worker
-        targetRevision: "0.0.0-fd738fdd0a80ff8fd307bb9f591d27bbaf13f554"
+        targetRevision: "0.0.0-36f9b325183625ec79e823603e09be9682b93956"
         helm:
           releaseName: '{{.project}}'
           # One templated `values` string, NOT valuesObject: ArgoCD does not
