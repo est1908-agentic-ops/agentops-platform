@@ -6,20 +6,21 @@ metadata:
 spec:
   goTemplate: true
   generators:
-    # Repo-sourced (project-worker-onboarding SP-b): the worker spec is read
-    # from each managed project's agents.json `worker` block by the engine
-    # gateway, not a git-file list. See plugin-configmap.yaml. (The former
-    # git-file generator over workers.yaml is fully superseded and that file
-    # has been removed — broccoli's worker now lives in its agents.json.)
-    - plugin:
-        configMapRef:
-          name: project-workers-plugin
-        input:
-          parameters: {}
-        requeueAfterSeconds: 180
+    # Phase 2 (projects-as-gitops): one project-worker per
+    # clusters/ops/projects/<slug>/worker.yaml file in this repo. Replaces the
+    # gateway plugin generator (the project-workers-plugin ConfigMap and the
+    # project-workers-secret Application that fed its bearer token are both
+    # removed), which called out to the engine gateway for parameters read
+    # from agents.json. Projects without a worker.yaml simply don't match the
+    # glob, reproducing the old plugin's `if (!config.worker) skip`.
+    - git:
+        repoURL: https://github.com/est1908-agentic-ops/agentops-platform.git
+        revision: main
+        files:
+          - path: "clusters/ops/projects/*/worker.yaml"
   template:
     metadata:
-      name: 'project-worker-{{.project}}'
+      name: 'project-worker-{{.path.basename}}'
       namespace: argocd
     spec:
       project: default
@@ -28,28 +29,27 @@ spec:
         chart: project-worker
         targetRevision: "0.0.0-ea8f1d0ac8e7acd562b5e83ca08cf00ad2112a3b"
         helm:
-          releaseName: '{{.project}}'
+          releaseName: '{{.path.basename}}'
           # One templated `values` string, NOT valuesObject: ArgoCD does not
-          # compose the two — when both are set, valuesObject silently wins
+          # compose the two -- when both are set, valuesObject silently wins
           # and everything in `values` is discarded (argoproj/argo-cd#21132),
           # which is how externalSecretRefs got dropped on first deploy.
-          # externalSecretRefs arrives from the gateway as a JSON-encoded
-          # string array (plugin params are string-valued); inlining it works
-          # because JSON is valid YAML. The `if` guards a gateway that
-          # predates the param (a missing key would render the literal string
-          # "<no value>" and break the chart's list-typed value); the chart
-          # default [] applies then.
+          # externalSecretRefs now comes from the git-files generator as a
+          # real YAML/JSON list (worker.yaml's own field), rendered with
+          # toJson -- no more JSON-encoded-string handling from the old
+          # plugin, whose string-valued params needed that workaround.
           values: |
-            project: {{ .project | quote }}
+            project: {{ .path.basename | quote }}
             image: {{ .image | quote }}
-            taskQueue: {{ default "" .taskQueue | quote }}
+            taskQueue: {{ default (printf "proj-%s" .path.basename) .taskQueue | quote }}
+            replicas: {{ default 1 .replicas }}
             temporal:
               address: temporal-frontend.platform.svc.cluster.local:7233
               namespace: dev-agents
             otel:
               endpoint: http://alloy.platform.svc.cluster.local:4317
             {{- if .externalSecretRefs }}
-            externalSecretRefs: {{ .externalSecretRefs }}
+            externalSecretRefs: {{ .externalSecretRefs | toJson }}
             {{- end }}
       destination:
         server: https://kubernetes.default.svc

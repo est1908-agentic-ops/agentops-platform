@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Packs the git-owned clusters/ops/projects/<slug>/ files into the
+# managed-projects ConfigMap the engine reads (worker + gateway mount it at
+# /etc/managed-projects). worker.yaml is deliberately excluded here — the
+# project-workers ApplicationSet (git-files generator) reads that file
+# directly; the engine never sees it.
+#
+# Kustomize's configMapGenerator can't glob a directory, so onboarding a
+# project means appending its 1-2 file entries below (the add-project skill
+# does this). `example/` is the template's placeholder project — copy it to
+# onboard a real one, or delete it (and its two entries here) if you don't
+# want a sample lying around.
+namespace: dev-agents
+configMapGenerator:
+  - name: managed-projects
+    options:
+      disableNameSuffixHash: true
+    files:
+      - example__project.yaml=example/project.yaml
+      - example__agentops.json=example/agentops.json

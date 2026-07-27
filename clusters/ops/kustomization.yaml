@@ -17,7 +17,6 @@ resources:
   - platform/mailpit/application.yaml
   - platform/postgres-exporter/application.yaml
   - engine-secrets/application.yaml
+  - managed-projects/application.yaml
   - engine/application.yaml
-  - project-workers-secret/application.yaml
-  - project-workers/plugin-configmap.yaml
   - project-workers/applicationset.yaml
