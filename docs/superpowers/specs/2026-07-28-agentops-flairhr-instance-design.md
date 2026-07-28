@@ -454,8 +454,11 @@ boundary is enforced by what the chart mounts, not by which repo the code came f
 `TrackerPort` — and `flair-hr/employee-hub-monorepo` has **GitHub Issues disabled**
 (`has_issues: false`, checked 2026-07-28). Every poll cycle would fail on every item.
 
-**No engine-side Linear path exists.** `LinearTrackerPort.createIssue` throws
-`'not implemented'` (§10.2), so switching the engine's tracker is not an option without
+**The engine can route a project to Linear but cannot create Linear issues.** Since
+engine PR #170 a project.yaml may declare `trackerType: linear` and the engine resolves it
+(§10.2) — but `LinearTrackerPort.createIssue` still throws `'not implemented'` on
+`origin/main`. Declaring the hub project Linear-tracked would therefore fail at exactly the
+call `rollbarMonitor` depends on. Switching the engine's tracker is not an option without
 engine work.
 
 **But project-owned activities are exactly where project secrets live** — the reference's
@@ -554,16 +557,22 @@ rediscovered:
   revisit before anything wires it up for real.
 - `LinearClient` exposes `getIssue` / `createComment` / `findLabelId` / `setLabelIds` —
   no create, no search. A dedupe-by-fingerprint path would need a search capability.
-- `FileManagedProjectStore` hardcodes `trackerType: 'github'`
-  (`file-managed-project-store.ts:147`), as does `resolve-managed-projects.ts:39`. The
-  `ManagedProjectSchema` and the worker's port wiring (`worker/src/main.ts:99-106`) both
-  still support `trackerType: 'linear'`, so what projects-as-GitOps dropped was Linear
-  *project resolution*, not the Linear tracker.
+- **Linear project resolution exists** as of engine PR #170 (`origin/main` @ `4311285`,
+  "reconnect Linear tracker integration against ConfigMap-backed registry"). A
+  `project.yaml` may declare `trackerType: linear` with `linearTeamKey`,
+  `linearTriggerLabelId` and `linearTokenSecret`; `FileManagedProjectStore` validates them
+  and `resolveManagedProjectEntry` resolves the Linear token from the named K8s Secret. The
+  gateway also gained a Linear issue-event route. So projects-as-GitOps' Linear gap is
+  closed on the *resolution* side.
 
-Engine-side Linear support therefore means: implement `createIssue` + a search for
-dedupe, then teach the file store to parse `trackerType` / `linearTeamKey` /
-`linearTriggerLabelId` and resolve a Linear token secret. §9's project-owned-activity
-route avoids all of it.
+The remaining gap is issue **creation**, which is the half `rollbarMonitor` needs:
+implement `LinearTrackerPort.createIssue` plus a search capability for
+fingerprint dedupe. §9's project-owned-activity route avoids all of it, which is why the
+decision there is unaffected by #170.
+
+All engine findings in this spec were verified against `origin/main` @ `4311285`. An
+earlier draft read them from a stale local branch and reported Linear resolution as absent;
+that was wrong, and the `createIssue` gap — the one that actually blocks — was not.
 
 ### 10.3 Also out of scope
 
