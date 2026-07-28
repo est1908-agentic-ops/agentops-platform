@@ -1,0 +1,14 @@
+# `example/` is a placeholder project — copy this directory (including this
+# file) to onboard a real Tier-2 worker, or delete this file if the project
+# doesn't need one (it has no entry in ../kustomization.yaml to clean up --
+# worker.yaml is deliberately excluded from the managed-projects ConfigMap).
+#
+# Optional. Marks this project Tier-2: the project-workers ApplicationSet (a
+# git-files generator over clusters/ops/projects/*/worker.yaml) deploys a
+# project-worker Helm release for every project directory that has this file.
+# Projects without a worker.yaml simply don't match the glob and get no
+# Tier-2 worker -- reproducing the old gateway plugin's `if (!config.worker)
+# skip`. Mirrors the `worker` block in this project's agentops.json.
+image: gitactions.est1908.top/acme/agentops-worker:abc1234
+externalSecretRefs: ["rollbar-token"]
+# taskQueue defaults to proj-example; replicas to the chart default (1).

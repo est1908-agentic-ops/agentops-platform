@@ -55,28 +55,21 @@ otelExporterOtlpEndpoint: "http://alloy.platform.svc.cluster.local:4317"
 engineDb:
   host: "postgres-postgresql.platform.svc.cluster.local"
 
-# Managed-project credential decryption (agentops-engine PR #7). Worker and
-# gateway mount the X25519 private key (PROJECT_CREDENTIAL_PRIVATE_KEY) to
-# decrypt project tokens; control gets only the matching public key below.
-projectCredentialPrivateKeySecretName: project-credential-key
-
-# X25519 public key (base64 SPKI-DER) control uses to encrypt project tokens on
-# write — the encrypt-only half of the keypair whose private key is in
-# secrets/engine/project-credential-key.enc.yaml. NOT a secret, so it's a plain
-# value. Without it control can't build the managed-project store and
-# /api/projects returns "project CRUD is disabled" (503). Derived from the
-# deployed private key, so it's guaranteed to match.
-projectCredentialPublicKey: "MCowBQYDK2VuAyEAAuidf7MeAA2Q0X6n8zQ/ug7mH0htTFwL8F6i8Uyxtig="
-
-# Operator bearer token gating control's /api/projects CRUD routes
-# (agentops-engine PR #11). Sent as X-Control-Crud-Token, not Authorization,
-# to avoid colliding with Traefik basic-auth on the control ingress. Matching
-# secret added in the same merge (secrets/engine/control-crud-token.enc.yaml +
-# engine-secrets/secret-generator.yaml) — without both, this stays inert and
-# the routes 503.
-projectCrudTokenSecretName: control-crud-token
+# Projects-as-GitOps Phase 2: the managed-projects ConfigMap (this repo's
+# clusters/ops/projects/ + clusters/ops/managed-projects/application.yaml)
+# packs each project's project.yaml/agentops.json under dev-agents, mounted
+# read-only at /etc/managed-projects into the worker + gateway. Replaces the
+# X25519-encrypted managed_projects DB registry and its CRUD API.
+managedProjectsConfigMapName: managed-projects
 
 githubTokenSecretName: github-token
+
+# NOT project-CRUD (that's retired). Since agentops-engine #154 this token gates
+# ALL control mutating routes — platform/devcycle run-starts, chat, tiers PUT,
+# self-heal PUT, agent triggers. Without it the chart omits CONTROL_CRUD_TOKEN and
+# those routes fail-closed with 401. Keep it (misleading legacy name; the chart
+# still keys off `.Values.projectCrudTokenSecretName`).
+projectCrudTokenSecretName: control-crud-token
 imagePullSecretName: registry-credentials
 claudeAuthSecretName: claude-credentials
 piAuthSecretName: pi-credentials
@@ -90,12 +83,6 @@ piAuthSecretName: pi-credentials
 piRateLimitFallbackModel: "openrouter/deepseek-v4-pro"
 
 gateway:
-  # Enables the ArgoCD project-workers plugin-generator route on the gateway
-  # (POST /api/v1/getparams.execute). Points at the Secret the engine-secrets
-  # ksops generator produces from secrets/engine/argocd-plugin-token.enc.yaml
-  # (key ARGOCD_PLUGIN_TOKEN). Consumed by the project-workers ApplicationSet
-  # via clusters/ops/project-workers/plugin-configmap.yaml.
-  argocdPluginTokenSecretName: argocd-plugin-token
   # Real public hostname for GitHub's webhook delivery — the letsencrypt
   # ClusterIssuer (clusters/ops/platform/letsencrypt) issues a real,
   # publicly-trusted cert for it via HTTP-01 through Traefik. Requires port 80

@@ -54,12 +54,94 @@ done < <(find clusters -name secret-generator.yaml | sort)
 
 echo
 echo "== check 3: retired model gateway is absent from deployable manifests =="
-if matches=$(rg -n -i 'lite[ -]?llm|litellm' clusters/ops secrets -g '!**/.git/**'); then
+# grep, not rg: this script runs on stock runners (and adopter machines) that
+# may not have ripgrep. `grep -r` skips .git by default only if we exclude it.
+if matches=$(grep -rniE 'lite[ -]?llm|litellm' --exclude-dir=.git clusters/ops secrets); then
   echo "ERROR: retired model gateway reference(s) found:" >&2
   echo "$matches" >&2
   fail=1
 else
   echo "OK: no retired model gateway references"
+fi
+
+echo
+echo "== check 4: every project agentops.json is valid JSON =="
+# Fail loudly if jq itself is missing, rather than reporting every file as
+# "not valid JSON" (which is what `jq ... 2>&1` would mask on a runner lacking jq).
+if ! command -v jq >/dev/null 2>&1; then
+  echo "ERROR: jq not found on PATH -- cannot validate project agentops.json files" >&2
+  fail=1
+fi
+shopt -s nullglob
+any_project_config=0
+for cfg in clusters/ops/projects/*/agentops.json; do
+  any_project_config=1
+  # `jq empty` = pure validity check (no output); avoids `-e`'s falsy-value edge.
+  if command -v jq >/dev/null 2>&1 && jq empty "$cfg" 2>/dev/null; then
+    echo "OK: $cfg parses"
+  else
+    echo "ERROR: $cfg is not valid JSON" >&2
+    fail=1
+  fi
+done
+if [ "$any_project_config" -eq 0 ]; then
+  echo "OK: no project agentops.json files to check"
+fi
+
+echo
+echo "== check 5: project.yaml / worker.yaml fields + managed-projects ConfigMap coverage =="
+projects_kustomization="clusters/ops/projects/kustomization.yaml"
+any_project_dir=0
+for dir in clusters/ops/projects/*/; do
+  any_project_dir=1
+  slug=$(basename "$dir")
+  proj="${dir}project.yaml"
+  worker="${dir}worker.yaml"
+  cfg="${dir}agentops.json"
+
+  if [ ! -f "$proj" ]; then
+    echo "ERROR: $dir is missing project.yaml" >&2
+    fail=1
+  else
+    for field in project repo tokenSecret; do
+      if grep -qE "^${field}:" "$proj"; then
+        echo "OK: $proj has '${field}:'"
+      else
+        echo "ERROR: $proj is missing required field '${field}:'" >&2
+        fail=1
+      fi
+    done
+
+    if [ -f "$projects_kustomization" ] && \
+       grep -qE "^[[:space:]]*-[[:space:]]*${slug}__project\.yaml=" "$projects_kustomization"; then
+      echo "OK: $slug is registered in $projects_kustomization (project.yaml)"
+    else
+      echo "ERROR: $proj exists but ${slug}__project.yaml= is not listed in $projects_kustomization (configMapGenerator can't glob a directory -- add the entry by hand, or via the add-project skill)" >&2
+      fail=1
+    fi
+  fi
+
+  if [ -f "$cfg" ]; then
+    if [ -f "$projects_kustomization" ] && \
+       grep -qE "^[[:space:]]*-[[:space:]]*${slug}__agentops\.json=" "$projects_kustomization"; then
+      echo "OK: $slug is registered in $projects_kustomization (agentops.json)"
+    else
+      echo "ERROR: $cfg exists but ${slug}__agentops.json= is not listed in $projects_kustomization" >&2
+      fail=1
+    fi
+  fi
+
+  if [ -f "$worker" ]; then
+    if grep -qE "^image:" "$worker"; then
+      echo "OK: $worker has 'image:'"
+    else
+      echo "ERROR: $worker is missing required field 'image:'" >&2
+      fail=1
+    fi
+  fi
+done
+if [ "$any_project_dir" -eq 0 ]; then
+  echo "OK: no project directories to check"
 fi
 
 echo

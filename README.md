@@ -52,12 +52,18 @@ clusters/ops/
   engine/                   # engine chart values + image tags, auto-bumped
                             #   by agentops-engine CI on every merge
   engine-secrets/           # SOPS-decrypted secrets for the engine
-  project-workers/          # ApplicationSet: one worker per managed project,
-                            #   spec read from each project's agents.json
-  products/                 # registry of product deployments (empty for now)
+  managed-projects/         # Application rendering projects/ into the
+                            #   managed-projects ConfigMap the engine mounts
+  project-workers/          # ApplicationSet: git-files generator over each
+                            #   managed project's optional worker.yaml
+  projects/                 # one dir per managed project: project.yaml (wiring)
+                            #   + optional agentops.json (config) + optional
+                            #   worker.yaml (Tier-2 worker). See docs/PROJECTS.md
 secrets/                    # SOPS/age-encrypted only — never plaintext
 .sops.yaml                  # age recipients + enforced path rules
 ```
+
+See [docs/PROJECTS.md](docs/PROJECTS.md) for how to define and onboard a managed project.
 
 ## Deploy your own
 

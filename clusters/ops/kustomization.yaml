@@ -18,7 +18,6 @@ resources:
   - platform/postgres-exporter/application.yaml
   - platform/argocd-image-updater/application.yaml
   - engine-secrets/application.yaml
+  - managed-projects/application.yaml
   - engine/application.yaml
-  - project-workers-secret/application.yaml
-  - project-workers/plugin-configmap.yaml
   - project-workers/applicationset.yaml

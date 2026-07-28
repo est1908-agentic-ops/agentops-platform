@@ -1,0 +1,25 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: managed-projects
+  namespace: argocd
+  annotations:
+    # Reconcile before the engine Application so worker/gateway Pods never
+    # race a managed-projects ConfigMap that doesn't exist yet on a fresh
+    # sync (same reasoning as engine-secrets/application.yaml).
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/est1908-agentic-ops/agentops-platform.git
+    targetRevision: main
+    path: clusters/ops/projects
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dev-agents
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # dev-agents already exists (created by platform/namespaces) --
+    # no CreateNamespace=true syncOption needed here.
