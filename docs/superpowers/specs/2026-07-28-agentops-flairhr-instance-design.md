@@ -188,20 +188,34 @@ right from the first apply and needs no live-object retrofit.
 One primary host plus one operator-controlled alias, so the platform is reachable before
 flair IT delegates DNS.
 
-| Component | Primary | Alias |
-|---|---|---|
-| Gateway | `agentops.flair.hr` | `agentic-ops.flairhr.est1908.top` |
-| Console | `console.agentops.flair.hr` | `console.agentic-ops.flairhr.est1908.top` |
-| Temporal UI | `temporal.agentops.flair.hr` | `temporal.agentic-ops.flairhr.est1908.top` |
-| Grafana | `grafana.agentops.flair.hr` | `grafana.agentic-ops.flairhr.est1908.top` |
+| Component | Primary | Alias | Both? |
+|---|---|---|---|
+| Gateway | `agentops.flair.hr` | `agentic-ops.flairhr.est1908.top` | **alias only** |
+| Console | `console.agentops.flair.hr` | `console.agentic-ops.flairhr.est1908.top` | **alias only** |
+| Temporal UI | `temporal.agentops.flair.hr` | `temporal.agentic-ops.flairhr.est1908.top` | both |
+| Grafana | `grafana.agentops.flair.hr` | `grafana.agentic-ops.flairhr.est1908.top` | both |
+
+**The engine chart takes one host per ingress, so gateway and console get the alias
+only.** `charts/engine/templates/gateway-ingress.yaml` reads a single
+`.Values.gateway.ingress.host` and hardcodes `secretName: {{ .Release.Name }}-gateway-tls`;
+`control-ingress.yaml` is the same shape. No `extraHosts`, no list-valued `tls`. Setting
+values the chart does not read would render nothing and fail silently.
+
+This costs little today: `agentops.flair.hr` has no A records yet, so it could not obtain
+a certificate regardless. Serving gateway and console on both hosts requires teaching the
+engine chart to accept a host list — a follow-up in `agentops-engine`, not a blocker here.
+Grafana and Temporal are upstream charts that already accept host lists, so they carry
+both.
 
 `temporalUiBaseUrl` in `clusters/ops/engine/values.yaml` points at the **alias** host,
 the one resolving on day one.
 
-**TLS: one Certificate per host, never one spanning both.** With both hosts on a single
-`tls` entry, Let's Encrypt HTTP-01 must satisfy every name on the certificate — so while
-`agentops.flair.hr` has no A record the whole issuance fails and the working alias loses
-TLS too. Separate `tls` entries with separate secret names isolate the failure.
+**Where both hosts are served, use one Certificate per host — never one spanning both.**
+With both names on a single `tls` entry, Let's Encrypt HTTP-01 must satisfy every name on
+the certificate, so while `agentops.flair.hr` has no A record the whole issuance fails and
+the working alias loses TLS too. Separate `tls` entries with separate secret names isolate
+the failure. This applies to Grafana and Temporal; gateway and console are single-host per
+the note above, which sidesteps the problem entirely.
 
 flair IT dependency: four A records under `agentops.flair.hr` (or a wildcard
 `*.agentops.flair.hr` plus the apex) pointing at the ingress IP. The alias records are
