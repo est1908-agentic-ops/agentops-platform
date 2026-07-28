@@ -9,7 +9,7 @@
     }
   ],
   "worker": {
-    "image": "gitactions.est1908.top/acme/agentops-worker:abc1234",
+    "image": "registry.example.com/acme/agentops-worker:abc1234",
     "externalSecrets": ["rollbar-token"]
   }
 }

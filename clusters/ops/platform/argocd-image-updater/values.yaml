@@ -1,15 +1,28 @@
 # ArgoCD Image Updater — commit-free engine auto-update (argocd write-back).
-# It watches the four engine images in the private registry and applies the
-# newest build's sha to the live `engine` Application's Helm parameters (see the
-# annotations on clusters/ops/engine/application.yaml, activated by imageupdater.yaml).
+# It watches the four engine images and applies the newest build's sha to the
+# live `engine` Application's Helm parameters (see the annotations on
+# clusters/ops/engine/application.yaml, activated by imageupdater.yaml).
 # No git commits.
 config:
   # newest-build reads each image's `created` timestamp from this registry.
-  # Credentials reuse the engine's dockerconfigjson pull secret cross-namespace
-  # (RBAC granted in registry-rbac.yaml). Chart key is the literal dotted `log.level`.
+  # Chart key is the literal dotted `log.level`.
+  #
+  # Public registry (engine repo's 2026-07-28-public-engine-registry-design.md):
+  # the four engine images are public GHCR packages, so image PULLS need no
+  # credential. Whether Image Updater's registry client can read tag metadata
+  # ANONYMOUSLY is a separate question — GHCR issues anonymous Bearer tokens for
+  # public reads, but the client has to negotiate that challenge.
+  #
+  # `credentials` is therefore left unset here on the assumption anonymous reads
+  # work. If Image Updater logs 401/403 while resolving newest-build, set:
+  #
+  #   credentials: pullsecret:dev-agents/registry-credentials
+  #
+  # with a read-only GHCR PAT in that Secret — and keep registry-rbac.yaml,
+  # which grants the updater `get` on exactly that Secret and is otherwise
+  # dead configuration.
   registries:
-    - name: gitactions
-      prefix: gitactions.est1908.top
-      api_url: https://gitactions.est1908.top
-      credentials: pullsecret:dev-agents/registry-credentials
+    - name: ghcr
+      prefix: ghcr.io
+      api_url: https://ghcr.io
       default: true

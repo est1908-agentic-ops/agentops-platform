@@ -9,6 +9,6 @@
 # Projects without a worker.yaml simply don't match the glob and get no
 # Tier-2 worker -- reproducing the old gateway plugin's `if (!config.worker)
 # skip`. Mirrors the `worker` block in this project's agentops.json.
-image: gitactions.est1908.top/acme/agentops-worker:abc1234
+image: registry.example.com/acme/agentops-worker:abc1234
 externalSecretRefs: ["rollbar-token"]
 # taskQueue defaults to proj-example; replicas to the chart default (1).
