@@ -306,9 +306,9 @@ Expect `root` to flip to `Synced` and child Applications to appear.
 
 ## Phase 6 — Deploy the engine
 
-The `engine` Application (`clusters/ops/engine/`) deploys the Temporal worker, gateway, and console, and wires agent runs to launch as k8s Jobs in `dev-agents`. Its Helm chart is pulled as an **OCI artifact** from the self-hosted registry (`oci://gitactions.est1908.top/agentic-ops/engine`) — not from a git repo — and image tags in `values.yaml` are bumped automatically by `agentops-engine` CI on every merge to its `main`.
+The `engine` Application (`clusters/ops/engine/`) deploys the Temporal worker, gateway, and console, and wires agent runs to launch as k8s Jobs in `dev-agents`. Its Helm chart is pulled as an **OCI artifact** from a public registry (`oci://ghcr.io/est1908-agentic-ops/engine`) — not from a git repo. Image tags in `values.yaml` are updated by ArgoCD Image Updater (`clusters/ops/platform/argocd-image-updater/`) via commit-free `argocd` write-back, not by git.
 
-The registry is basic-auth-gated, so two credentials are involved: one for **kubelet** pulling images (6.3), one for **ArgoCD's repo-server** pulling the chart (6.4). Same underlying username/password, two different consumers.
+Because the images and charts are **public GHCR packages, no registry credentials are needed** — neither a kubelet pull Secret nor an ArgoCD repo credential. That is the point of the public-registry work (`agentops-engine`'s `docs/superpowers/specs/2026-07-28-public-engine-registry-design.md`); if you repoint `image.repository` at a private registry, see 6.3 for what you have to add back.
 
 ### 6.1 Create the `github-token` Secret in `dev-agents`
 
@@ -333,43 +333,39 @@ kubectl -n dev-agents create secret generic claude-credentials \
   --from-literal=CLAUDE_CODE_OAUTH_TOKEN="$(claude setup-token)"
 ```
 
-### 6.3 Create the registry pull Secret
+### 6.3 Registry credentials — only if you use a private registry
 
-Secret name matches the chart's `imagePullSecretName` value (default `registry-credentials`) — needed by the worker Deployment and every `agent-runner` Job pod:
+**Skip this for the default public registry.** `imagePullSecretName` is `""` in `clusters/ops/engine/values.yaml` and the chart omits `imagePullSecrets` entirely; ArgoCD resolves the public OCI chart anonymously.
+
+If you repoint `image.repository` and the `oci://` chart repoURLs at a private registry, you need two credentials for the same username/password — one for **kubelet** pulling images, one for **ArgoCD's repo-server** pulling the chart:
 
 ```bash
+# 1. kubelet: set imagePullSecretName back to this Secret's name in values.yaml
 kubectl -n dev-agents create secret docker-registry registry-credentials \
-  --docker-server=gitactions.est1908.top \
+  --docker-server=YOUR_REGISTRY \
   --docker-username=YOUR_USERNAME \
   --docker-password=YOUR_PASSWORD
-```
 
-### 6.4 Register the ArgoCD OCI chart credential
-
-```bash
-kubectl -n argocd create secret generic repo-gitactions-registry \
+# 2. ArgoCD repo-server: repo-creds (a credential *template*), NOT repository —
+# it matches every repoURL under the prefix, so it survives chart tag/path
+# changes. The url MUST carry the oci:// scheme; ArgoCD matches credentials
+# against the Application's repoURL by string, and a scheme-less url silently
+# fails to match ("basic credential not found" in the repo-server logs).
+kubectl -n argocd create secret generic repo-private-registry \
   --from-literal=type=helm \
-  --from-literal=name=gitactions-registry \
-  --from-literal=url=oci://gitactions.est1908.top \
+  --from-literal=name=private-registry \
+  --from-literal=url=oci://YOUR_REGISTRY \
   --from-literal=enableOCI=true \
   --from-literal=username=YOUR_USERNAME \
   --from-literal=password=YOUR_PASSWORD
 
-# repo-creds (a credential *template*), NOT repository: it matches every repoURL
-# under the oci://gitactions.est1908.top prefix, so it keeps working when CI
-# bumps the chart tag/path. The url MUST carry the oci:// scheme — ArgoCD
-# matches credentials against the Application's repoURL by string; a
-# scheme-less url silently fails to match ("basic credential not found" in the
-# repo-server logs).
-kubectl -n argocd label secret repo-gitactions-registry \
+kubectl -n argocd label secret repo-private-registry \
   argocd.argoproj.io/secret-type=repo-creds
 ```
 
-Without this, the `engine` chart can't be pulled — same failure shape as Phase 4 (stuck, no obvious error until you check `argocd-repo-server` logs).
+Without the second one the `engine` chart can't be pulled — same failure shape as Phase 4 (stuck, no obvious error until you check `argocd-repo-server` logs).
 
-### 6.5 Sanity-check image tags
-
-CI auto-bump should already have set real values:
+### 6.4 Sanity-check image tags
 
 ```bash
 grep -n "CHANGEME" clusters/ops/engine/values.yaml clusters/ops/engine/application.yaml
@@ -377,7 +373,9 @@ grep -n "CHANGEME" clusters/ops/engine/values.yaml clusters/ops/engine/applicati
 
 If anything prints, set the offending tag in `values.yaml` to a real git SHA from `agentops-engine`'s `main` (confirm the matching image exists in the registry), and `application.yaml`'s chart `targetRevision` to `"0.0.0-<same sha>"`, commit, push.
 
-### 6.6 Watch it sync and smoke-test
+Note the `targetRevision` must be at or after the S1 chart change, because `values.yaml` sets `imagePullSecretName: ""` — an older chart emits `imagePullSecrets: - name: ""` and the Deployments are rejected.
+
+### 6.5 Watch it sync and smoke-test
 
 ```bash
 kubectl get applications -n argocd -w
