@@ -14,19 +14,22 @@ bug hunting are separate, later specs.
 
 ## 1. Goal
 
-Give flair.hr a self-hosted Agentic Ops instance. Its **first workload is a custom
-Temporal workflow on `flair-hr/employee-hub-monorepo`**, running as a Tier-2 project
-worker whose source lives in this platform repo rather than in the product repo.
+Give flair.hr a self-hosted Agentic Ops instance. Its **first workload is
+`rollbarMonitor` on `flair-hr/employee-hub-monorepo`** — a Tier-2 custom Temporal workflow
+that polls Rollbar for new production errors and files them as Linear issues, running in a
+project worker whose source lives in this platform repo rather than in the product repo.
 
-`flair-hr/salesforce-package` is onboarded as a managed project in the same PR but
-carries no agents yet.
+`flair-hr/salesforce-package` is onboarded as a managed project in the same PR but carries
+no agents yet.
 
 **Whitebox bug hunting is deferred** (§10). It was the original first workload; two
-findings during design moved it out of scope for now, and both are recorded so they are
-not rediscovered.
+findings during design moved it out of scope, and both are recorded so they are not
+rediscovered.
 
-The operator authors the workflow body. This spec covers everything around it: platform
-wiring, the worker package, the image pipeline, and the deploy path.
+Scope covers the platform wiring, the worker package, the workflow and its two activities,
+the image pipeline, and the deploy path. The workflow is adapted from the engine's
+reference implementation rather than written from scratch (§8.2); the substantive new code
+is the Linear output activity and its dedupe (§9.1).
 
 ## 2. Decomposition
 
@@ -50,9 +53,15 @@ PR diff. It is not a running system.
    on `project-worker`.
 2. **`.sops.yaml`'s age recipient is a placeholder** until S3 (§4). No `*.enc.yaml` can be
    created before then.
-3. **No real secrets exist in the repo.** The machine-user PAT, model credentials, the
-   Linear API token (if the workflow uses one, §9), Grafana admin and Postgres password
-   are all S3 operator steps.
+3. **No real secrets exist in the repo.** All S3 operator steps: the machine-user PAT
+   (`github-token`), a Rollbar read token (`rollbar-token` → `ROLLBAR_ACCESS_TOKEN`), a
+   Linear API token (`linear-token`), model credentials, Grafana admin and the Postgres
+   password. The two project-owned tokens are what `rollbarMonitor` cannot run without.
+4. **A Linear team must be chosen** for `linearCreateIssue` to file into. The workspace has
+   eight teams (`Mobile`, `DX`, `Customer Happiness`, `Feature Request`, `Product`,
+   `Website`, `Internal Salesforce`, `GTM`); `Product` is the likely target for hub
+   errors, but this is the operator's call and the activity takes it as configuration, not
+   a hardcoded value.
 
 ## 3. Repo creation
 
@@ -228,24 +237,43 @@ until S4.
 
 ### 7.1 employee-hub-monorepo `agentops.json`
 
+The workflow is **`rollbarMonitor`** — the engine's reference Tier-2 workflow, and an apt
+fit: `rollbar@^2.26.2` is already wired into both `packages/server` and `packages/web` of
+the hub repo (`provideRollbarErrorReportingPlugin.ts`, `errorReporting/`, a `Rollbar.tsx`
+context, `ErrorBoundary`), so production errors already flow to Rollbar.
+
 ```json
 {
   "agents": [
     {
-      "name": "hub-custom",
-      "workflow": "hubCustom",
-      "schedule": "0 3 * * *",
-      "timezone": "Europe/Zagreb",
+      "name": "rollbar-monitor",
+      "workflow": "rollbarMonitor",
+      "schedule": "continuous",
       "enabled": false,
-      "input": {}
+      "input": {
+        "repo": "flair-hr/employee-hub-monorepo",
+        "project": "employee-hub-monorepo",
+        "autoFix": false
+      }
     }
   ],
   "worker": {
     "image": "ghcr.io/flair-hr/agentops-worker-employee-hub:__IMAGE_TAG__",
-    "externalSecrets": []
+    "externalSecrets": ["rollbar-token", "linear-token"]
   }
 }
 ```
+
+`schedule: "continuous"` rather than a cron: the workflow is a long-running poll loop with
+a durable cursor and `continueAsNew` after 100 polls to bound Temporal history. The
+reconciler treats continuous agents separately — `reconcile-agents.ts:138` starts only
+those that are `continuous && enabled`.
+
+`repo` and `project` are passed explicitly in `input`. The reconciler injects `repo` only
+for built-in workflows (`BUILTIN_WORKFLOW_INPUTS`); custom-workflow input is an
+unvalidated `Record<string, unknown>`, so anything the workflow needs must be stated.
+`autoFix: false` keeps `childDevCycle` off — it would otherwise open agent-authored PRs
+against the hub repo for every Rollbar item.
 
 Three deliberate choices:
 
@@ -255,14 +283,12 @@ Three deliberate choices:
   spec to `plan.toPause` (`reconcile-agents.ts:118`), so the Temporal schedule is
   **created in a paused state** rather than not created — visible in the Temporal UI,
   resumable without a config change, and it will not fire.
-- **`hubCustom` / `hub-custom` are placeholder names**, chosen to be obviously
-  provisional rather than to imply a purpose the operator has not stated. Renaming them
-  touches four places: this file, `worker.ts`'s `workflowsPath`, the workflow module's
-  export, and the workflow filename. `name` must stay kebab-case DNS-safe and `workflow`
-  must stay outside `BUILTIN_WORKFLOWS` or it routes to `ENGINE_QUEUE` instead of the
-  project queue.
-- **`externalSecrets: []`** until the workflow's I/O is known. A Linear-writing activity
-  (§9) would add `linear-token` here and a matching `externalSecretRefs` in
+- **`rollbarMonitor` must stay outside `BUILTIN_WORKFLOWS`** (`devCycle`,
+  `whiteboxBugHunt`, `platform`) or `resolveAgentQueue` routes it to `ENGINE_QUEUE`, where
+  nothing has the code. The agent `name` must stay kebab-case DNS-safe.
+- **Two `externalSecrets`,** both project-owned and both mounted only on the project
+  worker pod: `rollbar-token` (`ROLLBAR_ACCESS_TOKEN`, read scope, for the poll activity)
+  and `linear-token` (for issue creation, §9). Mirrored as `externalSecretRefs` in
   `worker.yaml`.
 
 `taskQueue` is omitted everywhere: `resolveAgentQueue` defaults a non-builtin workflow to
@@ -274,7 +300,7 @@ a workflow that starts and never runs.
 
 ```yaml
 image: ghcr.io/flair-hr/agentops-worker-employee-hub:__IMAGE_TAG__
-externalSecretRefs: []
+externalSecretRefs: ["rollbar-token", "linear-token"]
 # taskQueue defaults to proj-employee-hub-monorepo; replicas to 1.
 ```
 
@@ -339,11 +365,12 @@ workers/employee-hub/
   tsconfig.json
   Dockerfile
   agentops/
-    worker.ts           # createEngineWorker — polls proj-employee-hub-monorepo
+    worker.ts                        # createEngineWorker — polls proj-employee-hub-monorepo
     workflows/
-      hub-custom.ts     # stub: typed input, returns immediately, TODO for the body
+      rollbar-monitor.ts             # adapted from the engine reference; Linear output
     activities/
-      .gitkeep          # project-owned, secret-holding I/O goes here
+      rollbar-fetch.ts               # ROLLBAR_ACCESS_TOKEN — poll + cursor
+      linear-create-issue.ts         # LINEAR_API_TOKEN — create + dedupe (§9)
 ```
 
 `worker.ts` follows the reference exactly:
@@ -353,18 +380,31 @@ const worker = await createEngineWorker({
   connection,
   namespace: process.env.TEMPORAL_NAMESPACE,
   taskQueue: process.env.PROJECT_TASK_QUEUE ?? 'proj-employee-hub-monorepo',
-  workflowsPath: require.resolve('./workflows/hub-custom'),
-  activities: {},
+  workflowsPath: require.resolve('./workflows/rollbar-monitor'),
+  activities: {
+    rollbarFetch: rollbarFetch.rollbarFetch,
+    linearCreateIssue: linearCreateIssue.linearCreateIssue,
+  },
 });
 ```
 
 `PROJECT_TASK_QUEUE` is set by the `project-worker` chart; the literal default is the
 local-dev fallback and must match the chart's `proj-<slug>` default.
 
-The stub workflow is a real, registrable, deterministic Temporal workflow that returns
-immediately — not a `throw new Error('TODO')`. The scaffold's value is that the deploy
-path can be proven end-to-end (worker polls the queue, a manual workflow start succeeds)
-before any business logic exists.
+The workflow is adapted from `agentops-engine/docs/project-worker/agentops/workflows/rollbar-monitor.ts`
+— that file is documentation, not a package, so it is copied and modified rather than
+imported. Two changes from the reference:
+
+- **`eng.createIssue` is replaced by the project-owned `linearCreateIssue` activity**
+  (§9). The rest of the engine delegation (`engineActivities()`, and `childDevCycle()`
+  behind `autoFix`) is unchanged.
+- **The poll interval and `continueAsNew` threshold stay as the reference sets them**
+  (60s, 100 polls) until real Rollbar volume says otherwise.
+
+Determinism matters here in a way it does not for a stub: the workflow module must do no
+I/O, and must not call `Date.now()`, `Math.random()` or timers directly — cursor state
+rides through `continueAsNew`'s carry argument, and all I/O goes through the two
+activities. The reference already obeys this; adaptations must not break it.
 
 `@agentic-ops/engine-sdk` is **published publicly on npm** at 0.1.3, with entry points
 `./workflow` and `./worker` and `zod` as its only dependency. No private registry, no
@@ -404,35 +444,58 @@ start to reject cross-repo calls.
 Hosting the worker's *source* in the platform repo does not change this boundary — the
 boundary is enforced by what the chart mounts, not by which repo the code came from.
 
-## 9. Output paths
+## 9. Output path: Linear, via a project-owned activity
 
-The custom workflow's output path is the operator's decision, but two constraints are
-fixed by what exists today and should shape it.
+**Decision: `rollbarMonitor` files Linear issues from a project-owned
+`linearCreateIssue` activity.** Two facts force it, and one makes it cheap.
 
-**`engineActivities().createIssue` cannot file to `employee-hub-monorepo`.** That
-activity runs on the engine fleet against the engine's GitHub `TrackerPort`, and
-`flair-hr/employee-hub-monorepo` has **GitHub Issues disabled** (`has_issues: false`).
-Every call would fail. `salesforce-package` has Issues enabled, so the same call works
-there.
+**The reference body is blocked as written.** `rollbarMonitor`'s core action is
+`eng.createIssue(...)`, which runs on the engine fleet against the engine's GitHub
+`TrackerPort` — and `flair-hr/employee-hub-monorepo` has **GitHub Issues disabled**
+(`has_issues: false`, checked 2026-07-28). Every poll cycle would fail on every item.
 
-**Linear is reachable from a project-owned activity, and only from there.** The engine's
-`LinearTrackerPort.createIssue` throws `'not implemented'`, so no engine-side path to
-Linear exists (§10.2). But project-owned activities are exactly where project secrets
-live — the reference's `rollbarFetch` reads `ROLLBAR_ACCESS_TOKEN` from the worker pod.
-An activity in `workers/employee-hub/agentops/activities/` holding a `linear-token`
-`externalSecret` can call Linear's GraphQL API directly, with no engine change and no
-engine release. That would add `linear-token` to `externalSecrets` in `agentops.json` and
-`externalSecretRefs` in `worker.yaml`, plus a SOPS secret in S3.
+**No engine-side Linear path exists.** `LinearTrackerPort.createIssue` throws
+`'not implemented'` (§10.2), so switching the engine's tracker is not an option without
+engine work.
 
-So the viable output paths, in rough order of cost:
+**But project-owned activities are exactly where project secrets live** — the reference's
+own `rollbarFetch` reads `ROLLBAR_ACCESS_TOKEN` from the worker pod. An activity holding a
+`linear-token` `externalSecret` calls Linear's GraphQL API directly. No engine change, no
+engine release, no `FileManagedProjectStore` work. This is the payoff of hosting the
+workflow Tier-2 rather than as a built-in.
 
-1. **PR or PR comment** via `engineActivities()` — uses `ScmPort`, unaffected by the
-   Issues setting, no new secret.
-2. **Linear issue or comment** via a project-owned activity — needs a Linear API token as
-   an `externalSecret`.
-3. **GitHub issue on `salesforce-package`** via `engineActivities().createIssue` — works
-   today, wrong repo for hub findings.
-4. **GitHub issue on `employee-hub-monorepo`** — blocked until someone enables Issues.
+### 9.1 Dedupe moves into the activity
+
+`eng.createIssue`'s `dedupeFingerprint` parameter is **engine-side** dedupe. Dropping that
+call means `linearCreateIssue` owns dedupe — and this is not optional bookkeeping: the
+workflow polls every 60 seconds, so without dedupe a single recurring Rollbar error
+becomes an unbounded stream of identical Linear issues within an hour.
+
+`LinearClient` exposes `getIssue` / `createComment` / `findLabelId` / `setLabelIds` — **no
+create and no search** — so the activity cannot reuse it and needs its own two GraphQL
+calls: a fingerprint lookup and `issueCreate`. Two viable fingerprint stores:
+
+- **A marker line in the issue description** (e.g. `<!-- agentops-fingerprint: <hash> -->`)
+  found via Linear's `issueSearch`. Self-contained, survives label changes, and needs no
+  Linear-side setup.
+- **The Rollbar item's own `counter`/`fingerprint` in the title**, matched by prefix.
+  Simpler to query but couples the issue title format to dedupe correctness.
+
+The description-marker approach is recommended: dedupe correctness should not depend on
+nobody editing a title.
+
+Rollbar's own item grouping already collapses occurrences into one item with a stable
+fingerprint, so the activity's job is only "have I filed *this item* before", not
+clustering.
+
+### 9.2 Alternatives, and why not
+
+- **Enable GitHub Issues on the hub repo** — the reference then works verbatim, no Linear
+  token, no dedupe code. Rejected because the operator chose Linear as the issue provider,
+  and Issues being off on that repo is plausibly deliberate.
+- **PR comments via `engineActivities()`** — no new secret and unaffected by the Issues
+  setting, but a Rollbar error has no PR to comment on.
+- **File to `salesforce-package`** (Issues enabled) — works today, wrong repo.
 
 ## 10. Deferred work
 
@@ -528,9 +591,14 @@ S2 is authoring work, so verification is static plus a build.
    the intentional alias hostnames (§6) and the public registry organisation (§4).
 4. `kubectl kustomize clusters/ops` — renders without error, catching dangling references
    to the dropped components (§5).
-5. `workers/employee-hub` builds: install, typecheck, and a container build. The worker
-   package must compile and the stub workflow must be registrable.
-6. `worker.yaml`'s `image` and `agentops.json`'s `worker.image` are byte-identical. They
+5. `workers/employee-hub` builds: install, typecheck, and a container build.
+6. **The workflow is unit-testable without Rollbar or Linear.** `RollbarMonitorInput`
+   carries a `findings?: RollbarItem[]` escape hatch precisely so tests inject synthetic
+   items instead of calling Rollbar — the reference includes it and the adaptation keeps
+   it. Tests must cover the dedupe path (§9.1): a repeated fingerprint files once.
+   `@temporalio/testing` runs the workflow against mocked activities, which also enforces
+   the determinism constraint in §8.2.
+7. `worker.yaml`'s `image` and `agentops.json`'s `worker.image` are byte-identical. They
    are written by the same CI step (§8.3) and read by two different consumers; drift means
    the ApplicationSet deploys one tag while the engine's ConfigMap advertises another.
 
@@ -540,12 +608,14 @@ S2 is authoring work, so verification is static plus a build.
 
 - `workflow` is one of `BUILTIN_WORKFLOWS` (`devCycle`, `whiteboxBugHunt`, `platform`)
   **or** the project has a `worker.yaml` — a Tier-2 project may name its own workflow.
-  This is the check that would catch a custom workflow name in a project with no worker,
-  which silently routes to `ENGINE_QUEUE` and never runs.
+  The engine already covers this at runtime: `workerWarnings` (`reconcile-agents.ts:72`)
+  emits a warning when a custom workflow is scheduled with no `worker` block, because it
+  would start on `proj-<project>` where nothing polls. The value of duplicating it here is
+  timing — a PR-time failure instead of a warning in worker logs after merge.
 - `schedule` is `continuous` or a 5-field cron.
 - Agent `name` values are unique within a file and kebab-case DNS-safe.
 
-**Image-reference agreement** — assert verification item 6 in the same script, since it is
+**Image-reference agreement** — assert verification item 7 in the same script, since it is
 a two-file invariant no existing check covers.
 
 Both run in CI via `.github/workflows/lint.yaml` and need only `jq`, which check 4
