@@ -54,7 +54,9 @@ done < <(find clusters -name secret-generator.yaml | sort)
 
 echo
 echo "== check 3: retired model gateway is absent from deployable manifests =="
-if matches=$(rg -n -i 'lite[ -]?llm|litellm' clusters/ops secrets -g '!**/.git/**'); then
+# grep, not rg: this script runs on stock runners (and adopter machines) that
+# may not have ripgrep. `grep -r` skips .git by default only if we exclude it.
+if matches=$(grep -rniE 'lite[ -]?llm|litellm' --exclude-dir=.git clusters/ops secrets); then
   echo "ERROR: retired model gateway reference(s) found:" >&2
   echo "$matches" >&2
   fail=1
@@ -64,11 +66,18 @@ fi
 
 echo
 echo "== check 4: every project agentops.json is valid JSON =="
+# Fail loudly if jq itself is missing, rather than reporting every file as
+# "not valid JSON" (which is what `jq ... 2>&1` would mask on a runner lacking jq).
+if ! command -v jq >/dev/null 2>&1; then
+  echo "ERROR: jq not found on PATH -- cannot validate project agentops.json files" >&2
+  fail=1
+fi
 shopt -s nullglob
 any_project_config=0
 for cfg in clusters/ops/projects/*/agentops.json; do
   any_project_config=1
-  if jq -e . "$cfg" >/dev/null 2>&1; then
+  # `jq empty` = pure validity check (no output); avoids `-e`'s falsy-value edge.
+  if command -v jq >/dev/null 2>&1 && jq empty "$cfg" 2>/dev/null; then
     echo "OK: $cfg parses"
   else
     echo "ERROR: $cfg is not valid JSON" >&2

@@ -19,7 +19,9 @@ jobs:
     # Static manifest checks that need no secrets: SSH-only repoURLs and that every
     # KSOPS-referenced encrypted secret file exists. Catches the mistakes that have
     # broken the live cluster on merge (see scripts/validate-manifests.sh).
-    runs-on: self-hosted
+    # ubuntu-latest (not self-hosted): needs no cluster access, ships jq+grep, and
+    # keeps this check runnable by template adopters who have no self-hosted runner.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: validate manifests (static)
