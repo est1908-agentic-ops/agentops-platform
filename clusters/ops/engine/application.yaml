@@ -9,10 +9,10 @@ metadata:
     # clusters/ops/platform/argocd-image-updater/ (activated by its ImageUpdater
     # CR). Image tags only; the chart targetRevision below stays git-pinned.
     argocd-image-updater.argoproj.io/image-list: >-
-      worker=gitactions.est1908.top/agentic-ops/worker,
-      agent-runner=gitactions.est1908.top/agentic-ops/agent-runner,
-      control=gitactions.est1908.top/agentic-ops/control,
-      gateway=gitactions.est1908.top/agentic-ops/gateway
+      worker=ghcr.io/est1908-agentic-ops/worker,
+      agent-runner=ghcr.io/est1908-agentic-ops/agent-runner,
+      control=ghcr.io/est1908-agentic-ops/control,
+      gateway=ghcr.io/est1908-agentic-ops/gateway
     argocd-image-updater.argoproj.io/write-back-method: argocd
     argocd-image-updater.argoproj.io/worker.update-strategy: newest-build
     argocd-image-updater.argoproj.io/worker.helm.image-tag: image.workerTag
@@ -25,10 +25,15 @@ metadata:
 spec:
   project: default
   sources:
-    # repoURL must be the full OCI path to the chart artifact (…/agentic-ops/engine).
+    # repoURL must be the full OCI path to the chart artifact (…/est1908-agentic-ops/engine).
     # ArgoCD resolves the chart tag against repoURL directly and does NOT append the
-    # `chart` field to it, so a bare …/agentic-ops resolves the wrong artifact and 404s.
-    - repoURL: oci://gitactions.est1908.top/agentic-ops/engine
+    # `chart` field to it, so a bare …/est1908-agentic-ops resolves the wrong artifact
+    # and 404s.
+    #
+    # Public registry: the chart is a public GHCR package, so no ArgoCD repository
+    # credential is needed to resolve it. See the engine repo's
+    # docs/superpowers/specs/2026-07-28-public-engine-registry-design.md.
+    - repoURL: oci://ghcr.io/est1908-agentic-ops/engine
       chart: engine
       targetRevision: "0.0.0-43112850116a26ab38da2273dd6bc5e06172c32d"
       helm:

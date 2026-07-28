@@ -1,9 +1,13 @@
 namespace: dev-agents
 
-# image.workerTag / image.agentRunnerTag / image.gatewayTag / image.controlTag /
-# chart targetRevision are bumped automatically by agentops-engine CI on every
-# merge to main (see that repo's scripts/bump-platform-engine-tags.sh). Do not
-# edit the tag fields by hand unless overriding for a one-off deploy.
+# image.workerTag / image.agentRunnerTag / image.gatewayTag / image.controlTag are
+# updated by ArgoCD Image Updater (commit-free `argocd` write-back), NOT by git and
+# NOT by engine CI — the old cross-repo bump job was removed in S1. Do not edit
+# them by hand unless overriding for a one-off deploy.
+#
+# The chart `targetRevision` in application.yaml is bumped by NEITHER mechanism.
+# Any engine change touching charts/engine/** needs a MANUAL targetRevision bump
+# to the merge sha, or the cluster runs new image code against an old chart.
 #
 # agentClaudeTag was renamed to agentRunnerTag (2026-07-06): claude and pi now
 # share one image (agentops-engine ARCHITECTURE.md §5.4) instead of one per
@@ -12,7 +16,7 @@ namespace: dev-agents
 # underlying build. gatewayTag is new and has no prior bump to inherit, so it
 # stays CHANGEME until the next agentops-engine CI run sets a real value.
 image:
-  repository: gitactions.est1908.top/agentic-ops
+  repository: ghcr.io/est1908-agentic-ops
   workerTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
   agentRunnerTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
   gatewayTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
@@ -70,7 +74,18 @@ githubTokenSecretName: github-token
 # those routes fail-closed with 401. Keep it (misleading legacy name; the chart
 # still keys off `.Values.projectCrudTokenSecretName`).
 projectCrudTokenSecretName: control-crud-token
-imagePullSecretName: registry-credentials
+# Empty: the engine images are public GHCR packages, so no pull secret is needed.
+# Set this to a dockerconfigjson Secret name only if you repoint
+# image.repository at a private registry.
+#
+# ORDERING REQUIREMENT: an empty value is only safe on a chart that GUARDS
+# imagePullSecrets — the pre-S1 templates emitted it unconditionally, so an empty
+# value there renders `- name: ""` and the worker/gateway/control Deployments are
+# rejected. That guard landed with the S1 chart change, so the `targetRevision`
+# in application.yaml must be at or after it. Values newer than the chart is the
+# same failure class as the "new image on old chart" outage — just the other way
+# round.
+imagePullSecretName: ""
 claudeAuthSecretName: claude-credentials
 piAuthSecretName: pi-credentials
 
