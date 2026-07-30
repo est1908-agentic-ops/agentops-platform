@@ -27,7 +27,7 @@ spec:
       source:
         repoURL: oci://ghcr.io/est1908-agentic-ops/project-worker
         chart: project-worker
-        targetRevision: "0.0.0-929d42a4acc93afc34566ed8f379bb46133051b7"
+        targetRevision: "0.0.0-fa836bdb6186a2ecee048fffad1c90e38b957ba2"
         helm:
           releaseName: '{{.path.basename}}'
           # One templated `values` string, NOT valuesObject: ArgoCD does not

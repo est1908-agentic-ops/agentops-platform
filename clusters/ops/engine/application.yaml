@@ -35,7 +35,7 @@ spec:
     # docs/superpowers/specs/2026-07-28-public-engine-registry-design.md.
     - repoURL: oci://ghcr.io/est1908-agentic-ops/engine
       chart: engine
-      targetRevision: "0.0.0-929d42a4acc93afc34566ed8f379bb46133051b7"
+      targetRevision: "0.0.0-fa836bdb6186a2ecee048fffad1c90e38b957ba2"
       helm:
         releaseName: engine
         valueFiles:
