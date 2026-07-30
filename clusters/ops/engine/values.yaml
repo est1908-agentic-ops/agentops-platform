@@ -36,12 +36,12 @@ namespace: dev-agents
 # backend — images/agent-claude/ no longer exists in that repo.
 image:
   repository: ghcr.io/est1908-agentic-ops
-  workerTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
-  agentRunnerTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
-  gatewayTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
+  workerTag: "fa836bdb6186a2ecee048fffad1c90e38b957ba2"
+  agentRunnerTag: "fa836bdb6186a2ecee048fffad1c90e38b957ba2"
+  gatewayTag: "fa836bdb6186a2ecee048fffad1c90e38b957ba2"
   # Platform console (agentops-engine PR #25). Pinned to the merge commit until
   # the next engine CI bump lands; re-run engine main CI if the image is missing.
-  controlTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
+  controlTag: "fa836bdb6186a2ecee048fffad1c90e38b957ba2"
   pullPolicy: IfNotPresent
 
 temporalAddress: "temporal-frontend.platform.svc.cluster.local:7233"
