@@ -1,9 +1,31 @@
 namespace: dev-agents
 
-# image.workerTag / image.agentRunnerTag / image.gatewayTag / image.controlTag are
-# updated by ArgoCD Image Updater (commit-free `argocd` write-back), NOT by git and
-# NOT by engine CI — the old cross-repo bump job was removed in S1. Do not edit
-# them by hand unless overriding for a one-off deploy.
+# workerTag / gatewayTag / controlTag are bumped by ArgoCD Image Updater
+# (commit-free `argocd` write-back), so the values here are only a FLOOR — the
+# live Application's helm parameters override them and are what actually runs:
+#
+#   kubectl get application engine -n argocd \
+#     -o jsonpath='{range .spec.sources[*]}{range .helm.parameters[*]}{.name}={.value}{"\n"}{end}{end}'
+#
+# agentRunnerTag is the EXCEPTION and must be maintained by hand. It is not a
+# container image in this chart — it reaches the cluster as the worker's
+# AGENT_RUNNER_IMAGE env var and is used to build agent Jobs at runtime. Image
+# Updater only touches images it can see live in an app's resources, so it skips
+# this one permanently ("seems not to be live in this application, skipping").
+# This values file is the only thing selecting that image, forever.
+#
+# EVERY TAG HERE MUST EXIST IN image.repository. Changing the registry without
+# repinning the tags is a real outage, not a theoretical one: on 2026-07-30 the
+# homelab was repointed at GHCR while these tags still held a sha that had only
+# ever been pushed to the old private registry. It stayed hidden while the GHCR
+# packages were private (the app failed to render, so nothing reconciled), then
+# broke the moment they went public — every agent-run Job failed with
+# `agent-runner:<sha>: not found`, and Image Updater could self-heal
+# worker/gateway/control but structurally could not fix agent-runner.
+# Verify before pinning:
+#
+#   curl -s "https://ghcr.io/token?scope=repository:est1908-agentic-ops/agent-runner:pull&service=ghcr.io"
+#   # then GET https://ghcr.io/v2/est1908-agentic-ops/agent-runner/manifests/<sha> -> expect 200
 #
 # The chart `targetRevision` in application.yaml is bumped by NEITHER mechanism.
 # Any engine change touching charts/engine/** needs a MANUAL targetRevision bump
@@ -11,18 +33,15 @@ namespace: dev-agents
 #
 # agentClaudeTag was renamed to agentRunnerTag (2026-07-06): claude and pi now
 # share one image (agentops-engine ARCHITECTURE.md §5.4) instead of one per
-# backend — images/agent-claude/ no longer exists in that repo. Its value
-# carries forward the last real agentClaudeTag bump, since it's the same
-# underlying build. gatewayTag is new and has no prior bump to inherit, so it
-# stays CHANGEME until the next agentops-engine CI run sets a real value.
+# backend — images/agent-claude/ no longer exists in that repo.
 image:
   repository: ghcr.io/est1908-agentic-ops
-  workerTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
-  agentRunnerTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
-  gatewayTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
+  workerTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
+  agentRunnerTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
+  gatewayTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
   # Platform console (agentops-engine PR #25). Pinned to the merge commit until
   # the next engine CI bump lands; re-run engine main CI if the image is missing.
-  controlTag: "43112850116a26ab38da2273dd6bc5e06172c32d"
+  controlTag: "929d42a4acc93afc34566ed8f379bb46133051b7"
   pullPolicy: IfNotPresent
 
 temporalAddress: "temporal-frontend.platform.svc.cluster.local:7233"
